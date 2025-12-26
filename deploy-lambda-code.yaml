@@ -1,0 +1,70 @@
+---
+- name: Deploy Lambda code + Python dependencies (infra via Terraform)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    aws-region: "us-east-1"
+    function-name: "my-lambda-fn"
+
+    # Your lambda source directory (files must end up at zip root)
+    source-dir: "../lambda-src"
+
+    # Temp build locations
+    build-dir: "/tmp/lambda_build_{{ vars['function-name'] }}"
+    zip-path: "/tmp/{{ vars['function-name'] }}.zip"
+
+    # Requirements file location
+    requirements-file: "{{ vars['source-dir'] }}/requirements.txt"
+
+    # Use same python major/minor as your Lambda runtime (e.g., python3.12)
+    python-bin: "python3"
+
+    # Optional
+    publish: false
+
+  tasks:
+    - name: Ensure AWS CLI is available
+      command: aws --version
+      changed_when: false
+
+    - name: Ensure Python is available
+      command: "{{ vars['python-bin'] }} --version"
+      changed_when: false
+
+    - name: Ensure function exists (Terraform should have created it)
+      command: >
+        aws lambda get-function
+        --function-name "{{ vars['function-name'] }}"
+        --region "{{ vars['aws-region'] }}"
+      changed_when: false
+
+    - name: Clean build dir
+      file:
+        path: "{{ vars['build-dir'] }}"
+        state: absent
+
+    - name: Create build dir
+      file:
+        path: "{{ vars['build-dir'] }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy Lambda source into build dir (excluding common junk)
+      copy:
+        src: "{{ vars['source-dir'] }}/"
+        dest: "{{ vars['build-dir'] }}/"
+        mode: preserve
+        exclude:
+          - ".git/"
+          - ".venv/"
+          - "__pycache__/"
+          - "*.pyc"
+          - ".pytest_cache/"
+          - ".mypy_cache/"
+          - ".DS_Store"
+
+    - name: Install Python dependencies into build dir (so they are packaged)
+      command: >
+        {{ vars['python-bin'] }} -m pip install -r "{{ vars['requirements-file'] }}" -t "{{ vars['build-dir'] }}"
